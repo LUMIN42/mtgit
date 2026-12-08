@@ -21,6 +21,8 @@ interface CardGroupProps {
   widthOverride?: number | undefined;
   displayMode: CardDisplayMode;
   comparison?: boolean;
+  /** see `CardAmountEditor` */
+  markOtherBranches?: boolean;
 }
 
 export function CardGroup({
@@ -35,7 +37,8 @@ export function CardGroup({
   minWidth = 150,
   widthOverride,
   displayMode,
-  comparison = false
+  comparison = false,
+  markOtherBranches = false
 }: CardGroupProps) {
   const {ref, height, width} = useElementSize();
 
@@ -119,6 +122,7 @@ export function CardGroup({
               sectionName={sectionName}
               quicklyAdjustable={quicklyAdjustable}
               comparison={comparison}
+              markOtherBranches={markOtherBranches}
             />
           </Grid.Col>
         ))}
@@ -136,6 +140,7 @@ interface CardGroupItemProps {
   sectionName?: DeckSectionName;
   quicklyAdjustable: boolean;
   comparison: boolean;
+  markOtherBranches: boolean;
 }
 
 /**
@@ -150,7 +155,8 @@ const CardGroupItem = memo(function CardGroupItem({
   groupKey,
   sectionName,
   quicklyAdjustable,
-  comparison
+  comparison,
+  markOtherBranches
 }: CardGroupItemProps) {
   return (
     <Card
@@ -171,6 +177,7 @@ const CardGroupItem = memo(function CardGroupItem({
       quicklyAdjustable={quicklyAdjustable}
       deckSection={sectionName}
       comparison={comparison}
+      markOtherBranches={markOtherBranches}
     />
   );
 });

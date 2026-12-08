@@ -20,6 +20,8 @@ type CardProps = {
   shellStyle?: React.CSSProperties;
   imageStyle?: React.CSSProperties;
   comparison?: boolean;
+  /** see `CardAmountEditor` */
+  markOtherBranches?: boolean;
 };
 
 
@@ -32,7 +34,8 @@ export function Card({
   deckSection = "Main",
   shellStyle = {},
   imageStyle = {},
-  comparison = false
+  comparison = false,
+  markOtherBranches = false
 }: CardProps) {
   // stable per card, so the effect below does not run on every render
   const imageUrls = useMemo(() => getCardImageUrls(card), [card]);
@@ -88,6 +91,7 @@ export function Card({
             branchName={editedBranchName!}
             oracleId={card.oracle_id}
             deckSection={deckSection}
+            markOtherBranches={markOtherBranches}
           />)
         }
       </Group>
@@ -199,7 +203,8 @@ export function Card({
           <CardAmountEditor originalCardAmount={originalCardAmount}
             branchName={editedBranchName!}
             oracleId={card.oracle_id}
-            deckSection={deckSection}/>
+            deckSection={deckSection}
+            markOtherBranches={markOtherBranches}/>
         </Paper>
       )}
 

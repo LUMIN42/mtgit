@@ -9,12 +9,13 @@ import {useRepositoryPreferences} from "../context/RepositoryPreferencesContext.
 import {IconCheck, IconPencil} from "@tabler/icons-react";
 import {Link} from "react-router-dom";
 import {useDeckUrlManager} from "../hooks/DeckUrlManager.tsx";
-import {isDeckDependentQuery, groupSource, useScryfallCardRetriever} from "../utils/scryfallSearch.ts";
+import {isDeckDependentQuery, groupSource, queryOrder, SCRYFALL_ORDERS, useScryfallCardRetriever} from "../utils/scryfallSearch.ts";
 import {useCommanderGroups} from "../utils/groupSearch.ts";
+import {useRecommendationModels} from "../utils/recommendationModels.ts";
 import {CommanderGroups} from "../components/CommanderGroups.tsx";
 import {useRepositoryContext} from "../context/RepositoryContext.tsx";
 import type {DeckGroupCardLocation} from "../types/addressedCards.ts";
-import type {TaggedCard} from "@mtgit/shared";
+import {GroupSourceSchema, NEW_CARDS_ORDER, RECOMMEND_ORDER, type TaggedCard} from "@mtgit/shared";
 import type {OracleCard} from "@mtgit/shared/scryfall";
 
 export function SearchResultsScreen() {
@@ -76,6 +77,9 @@ export function SearchResultsScreen() {
 
   const fullQuery = `${defaultQuery} ${searchQuery}`.trim();
 
+  // which `order:` values are recommendation models is the backend's to tell
+  const {data: models = [], isPending: areModelsLoading} = useRecommendationModels();
+
   // runs the search once everything it depends on is loaded (relevant after a page reload)
   // and again whenever the query or the default query changes
   useEffect(() => {
@@ -83,34 +87,55 @@ export function SearchResultsScreen() {
       return;
     }
 
+    // until the models are known, an `order:` could be one of them
+    if (queryOrder(fullQuery) !== undefined && areModelsLoading) {
+      return;
+    }
+
     // recommendations are computed from the deck, so wait for it to load
-    if (isDeckDependentQuery(fullQuery) && isRepositoryLoading) {
+    if (isDeckDependentQuery(fullQuery, models) && isRepositoryLoading) {
       return;
     }
 
     // the deck is deliberately not a dependency, so adding a card does not reshuffle the recommendations
     setQuery(fullQuery, selectedBranchContent);
-  }, [fullQuery, arePreferencesLoading, isRepositoryLoading]);
+  }, [fullQuery, arePreferencesLoading, areModelsLoading, isRepositoryLoading]);
 
   const groupQuery = useCommanderGroups(lockedInQuery, lockedInDeck, isGroups);
   const source = groupSource(lockedInQuery);
-  const groupNoun = source === "clustering" ? "cluster" : source === "otags" ? "oracle tag" : "neuron";
+  const groupNoun = source === "clustering" ? "archetype" : source === "otags" ? "oracle tag" : source === "roles" ? "role" : "neuron";
 
   const groupMessages = isGroups
     ? [
       groupQuery.error?.message,
       groupQuery.data?.message ?? (groupQuery.data?.commanderName
         ? source === "clustering"
-          ? `Clusters of ${groupQuery.data.commanderName} decks (${groupQuery.data.modelDescription}).`
+          ? `Archetypes of ${groupQuery.data.commanderName}: the kinds of decks people build around it, `
+            + `found among ${groupQuery.data.modelDescription}, each with the cards that set it apart.`
           : source === "otags"
             ? `Oracle tags of ${groupQuery.data.commanderName} decks (${groupQuery.data.modelDescription}).`
+            : source === "roles"
+              ? `Recommendations for ${groupQuery.data.commanderName} by role, the roles your deck is shortest on first.`
             : `Neurons of ${groupQuery.data.commanderName}'s recommendation model (${groupQuery.data.modelDescription}).`
         : undefined),
       ...(groupQuery.data?.warnings ?? [])
     ].filter(message => message !== undefined)
     : [];
 
-  const messages = isGroups ? groupMessages : searchMessages;
+  // an order nothing knows went to scryfall, which only says it ignored it
+  const order = queryOrder(lockedInQuery);
+  const orderGroups = [
+    {name: "recommendations", orders: [RECOMMEND_ORDER, NEW_CARDS_ORDER]},
+    {name: "grouped", orders: GroupSourceSchema.options},
+    {name: "card properties", orders: SCRYFALL_ORDERS},
+    {name: "experimental models", orders: models.map(model => model.order)}
+  ].filter(group => group.orders.length > 0);
+  const isUnknownOrder = order !== undefined && !orderGroups.some(group => group.orders.includes(order));
+  const orderHint = isUnknownOrder
+    ? `Valid orders: ${orderGroups.map(group => `${group.orders.join(", ")} (${group.name})`).join("; ")}.`
+    : undefined;
+
+  const messages = isGroups ? groupMessages : orderHint ? [...searchMessages, orderHint] : searchMessages;
 
   useEffect(() => {
     document.title = `MTGit Card Search Results`;
@@ -253,12 +278,14 @@ export function SearchResultsScreen() {
             ? `Showing ${groupQuery.data?.groups.length ?? 0} ${groupNoun}(s) for: ${lockedInQuery}`
             : `Showing ${cardIds.length} result(s) for: ${lockedInQuery}`
           : "Type a search and press Enter or click the search icon. Use order:rec for deck recommendations, "
-            + "order:color-elsa for recommendations from your commander's color identity model alone "
-            + "(experimental: order:vae, order:rp3beta, order:lightgcn, order:teaser (text-aware, finds new cards), order:teaser-tags (the same on oracle tags), order:ials, order:puresvd for other model families, order:cold-elsa (ELSA that also guesses cards no deck plays yet from their text; order:cold-elsa-pure for its text predictions alone, every card; order:tower for a text-only model trained on decks), "
-            + "order:rec-vae, order:rec-rp3beta, order:rec-lightgcn, order:rec-teaser, order:rec-teaser-tags, order:rec-ials, order:rec-puresvd, order:rec-cold-elsa, order:rec-tower to blend them with your commander's model), "
+            + "order:new for the newest expansion's cards ranked for your deck, "
+            + (models.length > 0
+              ? `experimentally ${models.map(model => `order:${model.order} (${model.description})`).join(", ")}, `
+              : "")
             + "order:neurons to see what the recommendation model has learned about your commander, "
-            + "order:clustering for the kinds of decks built around it, "
-            + "order:otags for the oracle tags its decks play unusually many cards of."}
+            + "order:clustering for the archetypes: the kinds of decks built around it, "
+            + "order:otags for the oracle tags its decks play unusually many cards of, "
+            + "order:roles for recommendations grouped by role (lands, ramp, removal, ...)."}
       </Text>
       {
         messages.map(message => (
@@ -273,6 +300,13 @@ export function SearchResultsScreen() {
             groups={groupQuery.data?.groups ?? []}
             activationLabel={source === "otags" ? "share of decks" : source === "clustering" ? "distinctiveness" : "activation"}
             percentActivation={source !== "neurons"}
+            {...(source === "roles" && {
+              // how a card got into a role is an implementation detail, nothing is shown under it
+              formatActivation: () => "",
+              showActivationBar: false,
+              cardNoun: "suggestions"
+            })}
+            {...(source === "clustering" && {cardNoun: "signature cards"})}
             onCardSelect={openModal}
           />
         )
@@ -280,6 +314,7 @@ export function SearchResultsScreen() {
           cards={cardsWithTags}
           sectionName="Main"
           quicklyAdjustable
+          markOtherBranches
           onCardSelect={handleCardSelect}
           minWidth={190}
           displayMode={"Images"}

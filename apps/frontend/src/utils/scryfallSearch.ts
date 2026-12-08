@@ -1,40 +1,46 @@
 import {
   GroupSourceSchema,
+  NEW_CARDS_ORDER,
   parseCardQuery,
-  RECOMMENDATION_MODEL_LABELS,
-  recommendationModelForOrder,
+  RECOMMEND_ORDER,
   ScryfallSearchResponseSchema,
   type DeckCardCounts,
   type GroupSource,
-  type RecommendationModel,
+  type RecommendationModelInfo,
   type ScryfallApiOracleCard
 } from "@mtgit/shared";
 import {useMemo, useState} from "react";
 import {InfiniteData, useInfiniteQuery} from "@tanstack/react-query";
 import {trpcRaw} from "../trpcClient.ts";
+import {useRecommendationModels} from "./recommendationModels.ts";
 
-/**
- * `order:rec` makes the search list recommendations for the deck instead of querying scryfall,
- * `order:color-elsa` the same ranked by the commander's color identity ELSA alone;
- * experimentally `order:color-<family>` / `order:rec-<family>` with another model family (rp3beta, lightgcn, vae)
- * alone or in place of the ELSA, see `RecommendationModelSchema`;
- * the rest of the query then filters the recommendations.
- */
-export function isRecommendationQuery(query: string): boolean {
-  return recommendationModel(query) !== undefined;
+/** the `order:` values scryfall sorts by itself, it ignores any other with a warning */
+export const SCRYFALL_ORDERS: readonly string[] = [
+  "name", "set", "released", "spoiled", "rarity", "color", "cmc", "power", "toughness",
+  "usd", "eur", "tix", "edhrec", "penny", "artist", "review"
+];
+
+/** the query's `order:` directive, undefined without one */
+export function queryOrder(query: string): string | undefined {
+  return parseCardQuery(query).directives.order;
 }
 
 /**
- * @returns which recommendation model an `order:rec` or `order:color-elsa` query asks for, undefined for other queries
+ * `order:rec` makes the search list recommendations for the deck instead of querying scryfall, `order:new` the latest
+ * expansion's new cards ranked for it, and `order:<model>` the recommendations of one of the backend's further models;
+ * the rest of the query then filters the cards.
+ * @param models the backend's further models, see {@link useRecommendationModels}
  */
-export function recommendationModel(query: string): RecommendationModel | undefined {
-  return recommendationModelForOrder(parseCardQuery(query).directives.order);
+export function isRecommendationQuery(query: string, models: RecommendationModelInfo[]): boolean {
+  const order = queryOrder(query);
+  return order === RECOMMEND_ORDER || order === NEW_CARDS_ORDER || models.some(model => model.order === order);
 }
 
 /**
  * `order:neurons` shows the neurons of the commander's recommendation model with the cards activating them,
  * `order:clustering` the clusters of the commander's decks with their most distinctive cards, shown the same way,
- * `order:otags` the oracle tags the commander's decks play exceptionally much of, with the commander's cards of each;
+ * `order:otags` the oracle tags the commander's decks play exceptionally much of, with the commander's cards of each,
+ * `order:roles` the deck's recommendations grouped by role (lands, ramp, removal, ...);
  * the rest of the query then filters those cards.
  */
 export function isGroupQuery(query: string): boolean {
@@ -52,8 +58,8 @@ export function groupSource(query: string): GroupSource | undefined {
 /**
  * @returns whether the query's results are computed from the deck (its commander), see {@link isRecommendationQuery}
  */
-export function isDeckDependentQuery(query: string): boolean {
-  return isRecommendationQuery(query) || isGroupQuery(query);
+export function isDeckDependentQuery(query: string, models: RecommendationModelInfo[]): boolean {
+  return isRecommendationQuery(query, models) || isGroupQuery(query);
 }
 
 const SCRYFALL_API_BASE_URL = "https://api.scryfall.com";
@@ -139,21 +145,19 @@ async function fetchScryfallSearchPage(url: string): Promise<ScryfallSearchPageR
 async function fetchRecommendationPage(
   deck: DeckCardCounts,
   query: string,
-  page: number
+  page: number,
+  models: RecommendationModelInfo[]
 ): Promise<ScryfallSearchPageResult> {
   try {
-    const model = recommendationModel(query) ?? "blend";
-    const result = await trpcRaw.recommendations.search.query({deck, query, page, model});
+    const result = await trpcRaw.recommendations.search.query({deck, query, page});
+    const model = models.find(model => model.order === queryOrder(query));
+
+    const title = result.expansionName
+      ? `New cards from ${result.expansionName}${result.commanderName ? ` for ${result.commanderName}` : ""}.`
+      : result.commanderName && `Recommendations for ${result.commanderName}${model ? ` (${model.description})` : ""}.`;
 
     // every page repeats the same notes, show them only once
-    const notes = page === 1
-      ? [
-        result.message ?? (result.commanderName
-          ? `Recommendations for ${result.commanderName}${model === "blend" ? "" : ` (${RECOMMENDATION_MODEL_LABELS[model]})`}.`
-          : undefined),
-        ...result.warnings
-      ]
-      : [];
+    const notes = page === 1 ? [result.message ?? (title || undefined), ...result.warnings] : [];
 
     return {
       ok: true,
@@ -186,7 +190,8 @@ export function useScryfallCardRetriever() {
   const [submitted, setSubmitted] = useState<SubmittedSearch>({query: "", deck: {}});
 
   const queryString = submitted.query;
-  const isRecommendation = isRecommendationQuery(queryString);
+  const models = useRecommendationModels().data ?? [];
+  const isRecommendation = isRecommendationQuery(queryString, models);
   // served by useCommanderGroups instead
   const isGroups = isGroupQuery(queryString);
 
@@ -206,7 +211,8 @@ export function useScryfallCardRetriever() {
         return await fetchRecommendationPage(
           submitted.deck,
           queryString,
-          typeof pageParam === "number" ? pageParam : 1
+          typeof pageParam === "number" ? pageParam : 1,
+          models
         );
       }
 
@@ -233,8 +239,9 @@ export function useScryfallCardRetriever() {
     [query.data]
   );
 
+  // scryfall repeats the query's warnings on every page, show each only once
   const messages = useMemo(
-    () => query.data?.pages.flatMap(page => page.message ? [page.message] : []) ?? [],
+    () => [...new Set(query.data?.pages.flatMap(page => page.message ? [page.message] : []))],
     [query.data]
   );
 

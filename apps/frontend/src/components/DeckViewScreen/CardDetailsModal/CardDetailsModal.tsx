@@ -87,7 +87,7 @@ export function CardDetailsModal({
       title={card?.name ?? "Card details"}
       size={1000}
       styles={{
-        content: {height: "65vh", display: "flex", flexDirection: "column"},
+        content: {height: "75vh", display: "flex", flexDirection: "column"},
         // body doesn't scroll itself, only the active tab panel does
         body: {flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column"}
       }}

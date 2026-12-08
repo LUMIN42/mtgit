@@ -116,8 +116,8 @@ export function DeckViewingOptions({horizontal = false, comparison = false, narr
           }}
           radius={0}
         >
-          <Stack px={"sm"}
-            py={"sm"}
+          <Stack px={"lg"}
+            py={"lg"}
             pos={"sticky"}
             top={0}
             mah={"100vh"}

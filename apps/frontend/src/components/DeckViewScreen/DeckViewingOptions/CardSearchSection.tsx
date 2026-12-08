@@ -5,6 +5,21 @@ import {SearchBox} from "../../SearchBox.tsx";
 import {FieldSection} from "./FieldSection.tsx";
 import {useDeckUrlManager} from "../../../hooks/DeckUrlManager.tsx";
 
+/** a button starting a search */
+interface SearchShortcut {
+  label: string;
+  /** the search query it starts */
+  query: string;
+}
+
+/** shortcuts to the deck-dependent searches, see `scryfallSearch.ts` */
+const RECOMMENDATION_BUTTONS: readonly SearchShortcut[] = [
+  {label: "Recommend", query: "order:rec"},
+  {label: "By role", query: "order:roles"},
+  // the clusters of the commander's decks: the kinds of decks built around it
+  {label: "Archetypes", query: "order:clustering"}
+];
+
 export function CardSearchSection() {
   const [searchString, setSearchString] = useState("");
 
@@ -36,13 +51,20 @@ export function CardSearchSection() {
           onSearch={startSearch}
           size="xs"
         />
-        <Button
-          size="xs"
-          variant="light"
-          onClick={() => startSearch("order:rec")}
-        >
-          Recommend me cards
-        </Button>
+        <Button.Group>
+          {RECOMMENDATION_BUTTONS.map(({label, query}) => (
+            <Button
+              key={query}
+              size="xs"
+              variant="default"
+              flex={1}
+              px={4}
+              onClick={() => startSearch(query)}
+            >
+              {label}
+            </Button>
+          ))}
+        </Button.Group>
       </Stack>
     </FieldSection>
   );

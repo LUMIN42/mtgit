@@ -13,20 +13,19 @@ import {TRPCError} from "@trpc/server";
 import {
   CardCountsSchema,
   CardGroupSchema,
-  GroupSourceSchema,
   OracleIdSchema,
-  RecommendationModelSchema,
+  RecsysGroupSourceSchema,
   type DeckCardCounts,
-  type GroupSource,
+  type RecsysGroupSource,
   type OracleId,
-  type RecommendationModel
+  type RecommendationModelInfo
 } from "@mtgit/shared";
 
 const RECSYS_API_URL = (process.env.RECSYS_API_URL ?? "http://127.0.0.1:5000").replace(/\/+$/, "");
 
 const REQUEST_TIMEOUT_MS = 60_000;
 
-const NO_COMMANDER_MESSAGE = "Recommendations need a commander. Add one to the deck's Commander section.";
+export const NO_COMMANDER_MESSAGE = "Recommendations need a commander. Add one to the deck's Commander section.";
 
 // ---------- recommendation API contract ----------
 
@@ -35,8 +34,15 @@ const RecommendRequestSchema = z.object({
   commander: OracleIdSchema,
   /** the whole deck including the commanders, oracle id -> count */
   deck: CardCountsSchema,
-  model: RecommendationModelSchema
+  /** one of `GET /models`, the service's default when left out */
+  model: z.string().optional()
 });
+
+/** response of `GET /models` */
+const ModelsResponseSchema = z.array(z.object({
+  id: z.string(),
+  description: z.string()
+}));
 
 /** response of `POST /recommend` */
 const RecommendResponseSchema = z.object({
@@ -49,6 +55,26 @@ const RecommendResponseSchema = z.object({
     oracle_id: OracleIdSchema,
     score: z.number()
   }))
+});
+
+/** body of `POST /rank-new-cards`; the service picks the model, this side only says which cards */
+const RankNewCardsRequestSchema = z.object({
+  commander: OracleIdSchema,
+  /** the whole deck including the commanders, oracle id -> count */
+  deck: CardCountsSchema,
+  cards: z.array(OracleIdSchema)
+});
+
+/** response of `POST /rank-new-cards` */
+const RankNewCardsResponseSchema = z.object({
+  commander: z.object({
+    oracle_id: OracleIdSchema,
+    name: z.string()
+  }),
+  /** the cards the service could rank, best first */
+  ranked: z.array(OracleIdSchema),
+  /** the rest of the requested cards, not in the deck */
+  unknown: z.array(OracleIdSchema)
 });
 
 /** query parameters of `GET /neurons`, `GET /clusters` and `GET /otags` */
@@ -64,16 +90,25 @@ const GroupsResponseSchema = z.object({
   }),
   model: z.object({
     setting: z.string(),
-    embedding: z.string()
+    embedding: z.string(),
+    /** clusters only: how many decks were clustered */
+    decks: z.number().int().optional()
   }),
   neurons: z.array(z.object({
     neuron: z.number().int(),
     label: z.string().optional(),
     coherent: z.boolean().optional(),
     explanation: z.string().optional(),
+    // clusters only
+    group: z.string().optional(),
+    parent: z.string().nullable().optional(),
+    decks: z.number().int().optional(),
+    deck_share: z.number().optional(),
     cards: z.array(z.object({
       oracle_id: OracleIdSchema,
-      activation: z.number()
+      activation: z.number(),
+      // clusters only
+      share: z.number().optional()
     }))
   }))
 });
@@ -83,11 +118,17 @@ const RecsysErrorSchema = z.object({
   error: z.string()
 });
 
-const GROUP_SOURCE_PATHS: Record<GroupSource, string> = {
+const GROUP_SOURCE_PATHS: Record<RecsysGroupSource, string> = {
   neurons: "/neurons",
   clustering: "/clusters",
   otags: "/otags"
 };
+
+/**
+ * What recsys names a cluster that has no hand-written label: "Cluster 0: <its three top cards>"
+ * or "Sub-theme 0.1: ...". Dropped, so the frontend names it by its number instead.
+ */
+const PLACEHOLDER_CLUSTER_LABEL = /^(Cluster|Sub-theme) \d+(\.\d+)?(: .*)?$/s;
 
 // ---------- results of this service ----------
 
@@ -202,7 +243,7 @@ async function callRecsys<Schema extends z.ZodType>(
 async function computeRecommendations(
   commanders: OracleId[],
   deck: z.infer<typeof CardCountsSchema>,
-  model: RecommendationModel
+  model: string | undefined
 ): Promise<Recommendations> {
   const messages: string[] = [];
 
@@ -236,12 +277,12 @@ async function computeRecommendations(
 }
 
 /**
- * @param model the commander's model blended with its color identity's, or the color identity's ELSA alone
+ * @param model one of {@link getRecommendationModels}, the service's default ranking when left out
  * @returns the full recommendation ranking for a deck.
  */
 export async function getRecommendations(
   deckCounts: DeckCardCounts,
-  model: RecommendationModel = "blend"
+  model?: string
 ): Promise<Recommendations> {
   const commanders = Object.keys(deckCounts.Commander ?? {});
 
@@ -255,6 +296,61 @@ export async function getRecommendations(
   }, model);
 }
 
+/**
+ * @returns the models the service offers besides its default, each selected by `order:<its order>`;
+ * none when the service cannot be reached
+ */
+export async function getRecommendationModels(): Promise<RecommendationModelInfo[]> {
+  try {
+    const result = await callRecsys("/models", {}, ModelsResponseSchema, []);
+    return result.status === "ok"
+      ? result.data.map(model => ({order: model.id, description: model.description}))
+      : [];
+  }
+  catch (error) {
+    console.error("Could not list the recommendation models", error);
+    return [];
+  }
+}
+
+export interface NewCardRanking {
+  commanderName?: string;
+  /** the cards ranked for the deck, best first */
+  ranked: OracleId[];
+  /** the cards that could not be ranked (no model knows them yet) */
+  unknown: OracleId[];
+}
+
+/**
+ * Ranks cards no deck plays yet (like a new set's) for the deck, from what the cards do.
+ * Which model does that is the recommendation service's choice.
+ * @param cards the cards to rank, cards of the deck are left out
+ * @returns every requested card outside the deck, as unknown if the deck's commanders have no model to rank them
+ */
+export async function rankNewCards(deckCounts: DeckCardCounts, cards: OracleId[]): Promise<NewCardRanking> {
+  const commanders = Object.keys(deckCounts.Commander ?? {});
+  const deck = {...deckCounts.Main, ...deckCounts.Commander};
+  const outsideDeck = cards.filter(id => !(id in deck));
+
+  for (const commander of commanders) {
+    const body = RankNewCardsRequestSchema.parse({commander, deck, cards: outsideDeck});
+
+    // 404: no color identity known for the commander, try its partner
+    const result = await callRecsys(
+      "/rank-new-cards",
+      {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)},
+      RankNewCardsResponseSchema,
+      [404]
+    );
+
+    if (result.status === "ok") {
+      return {commanderName: result.data.commander.name, ranked: result.data.ranked, unknown: result.data.unknown};
+    }
+  }
+
+  return {ranked: [], unknown: outsideDeck};
+}
+
 // ---------- groups ----------
 
 /**
@@ -264,7 +360,7 @@ export async function getRecommendations(
  */
 export async function getCommanderGroups(
   deckCounts: DeckCardCounts,
-  source: GroupSource = "neurons"
+  source: RecsysGroupSource = "neurons"
 ): Promise<CommanderGroups> {
   const commanders = Object.keys(deckCounts.Commander ?? {});
 
@@ -272,7 +368,7 @@ export async function getCommanderGroups(
     return {groups: [], message: NO_COMMANDER_MESSAGE};
   }
 
-  const path = GROUP_SOURCE_PATHS[GroupSourceSchema.parse(source)];
+  const path = GROUP_SOURCE_PATHS[RecsysGroupSourceSchema.parse(source)];
   const messages: string[] = [];
 
   for (const commander of commanders) {
@@ -288,13 +384,21 @@ export async function getCommanderGroups(
         commanderName: data.commander.name,
         modelDescription: source === "neurons"
           ? `${data.model.embedding}, SAE ${data.model.setting}`
-          : data.model.embedding,
+          : source === "clustering" && data.model.decks !== undefined
+            ? `${data.model.decks} decks`
+            : data.model.embedding,
         groups: data.neurons.map(neuron => ({
           index: neuron.neuron,
-          label: neuron.label,
           coherent: neuron.coherent,
           explanation: neuron.explanation,
-          cards: neuron.cards.map(card => ({oracleId: card.oracle_id, activation: card.activation}))
+          label: source === "clustering" && neuron.label && PLACEHOLDER_CLUSTER_LABEL.test(neuron.label)
+            ? undefined
+            : neuron.label,
+          path: neuron.group,
+          parent: neuron.parent ?? undefined,
+          decks: neuron.decks,
+          deckShare: neuron.deck_share,
+          cards: neuron.cards.map(card => ({oracleId: card.oracle_id, activation: card.activation, share: card.share}))
         }))
       };
     }

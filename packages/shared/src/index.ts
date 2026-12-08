@@ -10,3 +10,4 @@ export * from "./preferencesTypes.js";
 export * from "./snapshotTypes.js";
 export * from "./cardQuery/index.js";
 export * from "./recommendationTypes.js";
+export * from "./deckRoles.js";

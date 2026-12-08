@@ -14,12 +14,30 @@ const EXPAND_STEP = 30;
 /** a group whose cards are the ones matching the query, strongest first */
 type GroupActivation = FilteredCardGroup;
 
+/**
+ * A cluster's path as shown to the user: `1` -> "Archetype 1", `1.2` -> "Archetype 1 · Variant 2".
+ */
+function archetypeName(path: string): string {
+  const [archetype, variant] = path.split(".");
+  return variant === undefined ? `Archetype ${archetype}` : `Archetype ${archetype} · Variant ${variant}`;
+}
+
+function percent(share: number): string {
+  return `${Math.round(share * 100)}%`;
+}
+
 interface CommanderGroupsProps {
   groups: GroupActivation[];
   /** what a card's activation is, shown under the card */
   activationLabel?: string;
   /** show the activation as a percentage (a share of decks) */
   percentActivation?: boolean;
+  /** overrides how a card's activation is shown, {@link activationLabel} and {@link percentActivation} are then unused */
+  formatActivation?: (activation: number) => string;
+  /** show the activation as a bar under the card */
+  showActivationBar?: boolean;
+  /** what the group's cards are called in its card count */
+  cardNoun?: string;
   onCardSelect: (allLocations: CardLocation[], selected: CardLocation) => void;
 }
 
@@ -31,6 +49,9 @@ export function CommanderGroups({
   groups,
   activationLabel = "activation",
   percentActivation = false,
+  formatActivation,
+  showActivationBar = true,
+  cardNoun = "active cards",
   onCardSelect
 }: CommanderGroupsProps) {
   /** group index -> number of its cards shown, {@link COLLAPSED_CARD_COUNT} if missing */
@@ -70,9 +91,11 @@ export function CommanderGroups({
           cards={visibleCards(group)}
           onShowMore={() => showMore(group.index)}
           onCollapse={() => collapse(group.index)}
-          formatActivation={activation => `${activationLabel} ${percentActivation
+          formatActivation={formatActivation ?? (activation => `${activationLabel} ${percentActivation
             ? `${(activation * 100).toFixed(0)}%`
-            : activation.toFixed(3)}`}
+            : activation.toFixed(3)}`)}
+          showActivationBar={showActivationBar}
+          cardNoun={cardNoun}
           onCardSelect={onCardSelect}
         />
       ))}
@@ -86,10 +109,21 @@ interface GroupSectionProps {
   onShowMore: () => void;
   onCollapse: () => void;
   formatActivation: (activation: number) => string;
+  showActivationBar: boolean;
+  cardNoun: string;
   onCardSelect: CommanderGroupsProps["onCardSelect"];
 }
 
-function GroupSection({group, cards, onShowMore, onCollapse, formatActivation, onCardSelect}: GroupSectionProps) {
+function GroupSection({
+  group,
+  cards,
+  onShowMore,
+  onCollapse,
+  formatActivation,
+  showActivationBar,
+  cardNoun,
+  onCardSelect
+}: GroupSectionProps) {
   const {tryGetCard} = useCardCache();
 
   const maxActivation = group.cards[0]?.activation ?? 1;
@@ -104,23 +138,51 @@ function GroupSection({group, cards, onShowMore, onCollapse, formatActivation, o
 
   const filtered = group.cards.length !== group.activeCards;
 
+  // clusters of the commander's decks are shown as archetypes, their sub-themes indented under them
+  const isArchetype = group.path !== undefined;
+  const isSubTheme = isArchetype && group.parent !== undefined;
+
   return (
-    <Paper withBorder p={"md"}>
+    <Paper
+      withBorder
+      p={"md"}
+      ml={isSubTheme ? "xl" : 0}
+      style={isSubTheme ? {borderLeft: "3px solid var(--mantine-primary-color-light-color)"} : undefined}
+    >
       <Stack gap={"xs"}>
-        <Group gap={"xs"} align={"baseline"}>
-          <Title order={3}>
-            {group.label ?? `Group ${group.index}`}
+        {/* a named archetype keeps its number above the name, an unnamed one is titled by it */}
+        {isArchetype && group.label && (
+          <Text size={"xs"} c={"dimmed"} tt={"uppercase"} fw={600}>
+            {archetypeName(group.path!)}
+          </Text>
+        )}
+        <Group gap={"xs"} align={"center"}>
+          <Title order={isSubTheme ? 4 : 3}>
+            {group.label ?? (isArchetype ? archetypeName(group.path!) : `Group ${group.index}`)}
           </Title>
-          {group.label && <Text c={"dimmed"} size={"sm"}>group {group.index}</Text>}
+          {group.label && group.target === undefined && !isArchetype && <Text c={"dimmed"} size={"sm"}>group {group.index}</Text>}
+          {isArchetype && group.decks !== undefined && (
+            <Badge variant={"light"} color={"gray"}>
+              {group.deckShare !== undefined
+                ? `${group.decks} decks · ${percent(group.deckShare)}`
+                : `${group.decks} decks`}
+            </Badge>
+          )}
           {group.coherent === false && <Badge color={"gray"} variant={"light"}>incoherent</Badge>}
+          {group.target !== undefined && group.deckCount !== undefined && (
+            <Badge color={group.deckCount >= group.target ? "green" : "orange"} variant={"light"}>
+              {`${group.deckCount} / ${group.target} in deck`}
+            </Badge>
+          )}
           <Text c={"dimmed"} size={"sm"} ml={"auto"}>
             {filtered
-              ? `${group.cards.length} of ${group.activeCards} active cards match`
-              : `${group.activeCards} active cards`}
+              ? `${group.cards.length} of ${group.activeCards} ${cardNoun} match`
+              : `${group.activeCards} ${cardNoun}`}
           </Text>
         </Group>
 
-        {group.explanation && <Text size={"sm"} c={"dimmed"}>{group.explanation}</Text>}
+        {/* an archetype's explanation only lists its top cards, which are shown right below anyway */}
+        {group.explanation && !isArchetype && <Text size={"sm"} c={"dimmed"}>{group.explanation}</Text>}
 
         <SimpleGrid cols={{base: 2, xs: 3, sm: 4, md: 5}} spacing={"xs"} verticalSpacing={"sm"}>
           {loadedCards.map(card => (
@@ -129,13 +191,29 @@ function GroupSection({group, cards, onShowMore, onCollapse, formatActivation, o
                 card={card.details}
                 displayMode={"Images"}
                 quicklyAdjustable
+                markOtherBranches
                 deckSection={"Main"}
                 onSelect={() => onCardSelect(locations, {oracle_id: card.oracleId, location})}
               />
-              <Progress value={card.activation / maxActivation * 100} size={"xs"} mx={"xs"}/>
-              <Text size={"xs"} c={"dimmed"} ta={"center"}>
-                {formatActivation(card.activation)}
-              </Text>
+              {card.share !== undefined
+                ? (
+                  <>
+                    <Progress value={card.share * 100} size={"xs"} mx={"xs"}/>
+                    <Text size={"xs"} c={"dimmed"} ta={"center"}>
+                      {`in ${percent(card.share)} of these decks`}
+                    </Text>
+                  </>
+                )
+                : (
+                  <>
+                    {showActivationBar && <Progress value={card.activation / maxActivation * 100} size={"xs"} mx={"xs"}/>}
+                    {formatActivation(card.activation) && (
+                      <Text size={"xs"} c={"dimmed"} ta={"center"}>
+                        {formatActivation(card.activation)}
+                      </Text>
+                    )}
+                  </>
+                )}
             </Stack>
           ))}
         </SimpleGrid>
