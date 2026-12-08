@@ -51,12 +51,12 @@ const RecommendResponseSchema = z.object({
   }))
 });
 
-/** query parameters of `GET /neurons` and `GET /clusters` */
+/** query parameters of `GET /neurons`, `GET /clusters` and `GET /otags` */
 const GroupsRequestSchema = z.object({
   commander: OracleIdSchema
 });
 
-/** response of `GET /neurons` and `GET /clusters` (clusters are served in the neurons' shape) */
+/** response of `GET /neurons`, `GET /clusters` and `GET /otags` (the latter two are served in the neurons' shape) */
 const GroupsResponseSchema = z.object({
   commander: z.object({
     oracle_id: OracleIdSchema,
@@ -85,7 +85,8 @@ const RecsysErrorSchema = z.object({
 
 const GROUP_SOURCE_PATHS: Record<GroupSource, string> = {
   neurons: "/neurons",
-  clustering: "/clusters"
+  clustering: "/clusters",
+  otags: "/otags"
 };
 
 // ---------- results of this service ----------
@@ -257,7 +258,7 @@ export async function getRecommendations(
 // ---------- groups ----------
 
 /**
- * @param source the sparse autoencoder neurons or the deck clusters, see {@link GroupSourceSchema}
+ * @param source the sparse autoencoder neurons, the deck clusters or the oracle tag profile, see {@link GroupSourceSchema}
  * @returns the card groups of the first of the deck's commanders that has them,
  * each with its cards. They do not depend on the deck's other cards.
  */
@@ -277,7 +278,7 @@ export async function getCommanderGroups(
   for (const commander of commanders) {
     const params = new URLSearchParams(GroupsRequestSchema.parse({commander}));
 
-    // 404: no model (or clustering) for the commander
+    // 404: no model (or clustering, or otag profile) for the commander
     const result = await callRecsys(`${path}?${params}`, {}, GroupsResponseSchema, [404]);
 
     if (result.status === "ok") {
@@ -285,9 +286,9 @@ export async function getCommanderGroups(
 
       return {
         commanderName: data.commander.name,
-        modelDescription: source === "clustering"
-          ? data.model.embedding
-          : `${data.model.embedding}, SAE ${data.model.setting}`,
+        modelDescription: source === "neurons"
+          ? `${data.model.embedding}, SAE ${data.model.setting}`
+          : data.model.embedding,
         groups: data.neurons.map(neuron => ({
           index: neuron.neuron,
           label: neuron.label,

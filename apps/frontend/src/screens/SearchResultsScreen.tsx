@@ -93,15 +93,18 @@ export function SearchResultsScreen() {
   }, [fullQuery, arePreferencesLoading, isRepositoryLoading]);
 
   const groupQuery = useCommanderGroups(lockedInQuery, lockedInDeck, isGroups);
-  const isClustering = groupSource(lockedInQuery) === "clustering";
+  const source = groupSource(lockedInQuery);
+  const groupNoun = source === "clustering" ? "cluster" : source === "otags" ? "oracle tag" : "neuron";
 
   const groupMessages = isGroups
     ? [
       groupQuery.error?.message,
       groupQuery.data?.message ?? (groupQuery.data?.commanderName
-        ? isClustering
+        ? source === "clustering"
           ? `Clusters of ${groupQuery.data.commanderName} decks (${groupQuery.data.modelDescription}).`
-          : `Neurons of ${groupQuery.data.commanderName}'s recommendation model (${groupQuery.data.modelDescription}).`
+          : source === "otags"
+            ? `Oracle tags of ${groupQuery.data.commanderName} decks (${groupQuery.data.modelDescription}).`
+            : `Neurons of ${groupQuery.data.commanderName}'s recommendation model (${groupQuery.data.modelDescription}).`
         : undefined),
       ...(groupQuery.data?.warnings ?? [])
     ].filter(message => message !== undefined)
@@ -247,12 +250,15 @@ export function SearchResultsScreen() {
       <Text size="sm" c="dimmed">
         {lockedInQuery
           ? isGroups
-            ? `Showing ${groupQuery.data?.groups.length ?? 0} ${isClustering ? "cluster" : "neuron"}(s) for: ${lockedInQuery}`
+            ? `Showing ${groupQuery.data?.groups.length ?? 0} ${groupNoun}(s) for: ${lockedInQuery}`
             : `Showing ${cardIds.length} result(s) for: ${lockedInQuery}`
           : "Type a search and press Enter or click the search icon. Use order:rec for deck recommendations, "
-            + "order:color-elsa for recommendations from your commander's color identity model alone, "
+            + "order:color-elsa for recommendations from your commander's color identity model alone "
+            + "(experimental: order:vae, order:rp3beta, order:lightgcn, order:teaser (text-aware, finds new cards), order:teaser-tags (the same on oracle tags), order:ials, order:puresvd for other model families, order:cold-elsa (ELSA that also guesses cards no deck plays yet from their text; order:cold-elsa-pure for its text predictions alone, every card; order:tower for a text-only model trained on decks), "
+            + "order:rec-vae, order:rec-rp3beta, order:rec-lightgcn, order:rec-teaser, order:rec-teaser-tags, order:rec-ials, order:rec-puresvd, order:rec-cold-elsa, order:rec-tower to blend them with your commander's model), "
             + "order:neurons to see what the recommendation model has learned about your commander, "
-            + "order:clustering for the kinds of decks built around it."}
+            + "order:clustering for the kinds of decks built around it, "
+            + "order:otags for the oracle tags its decks play unusually many cards of."}
       </Text>
       {
         messages.map(message => (
@@ -265,6 +271,8 @@ export function SearchResultsScreen() {
         ? (
           <CommanderGroups
             groups={groupQuery.data?.groups ?? []}
+            activationLabel={source === "otags" ? "share of decks" : source === "clustering" ? "distinctiveness" : "activation"}
+            percentActivation={source !== "neurons"}
             onCardSelect={openModal}
           />
         )

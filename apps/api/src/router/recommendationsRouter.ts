@@ -17,7 +17,8 @@ export const recommendationsRouter = router({
   /**
    * Paginated card recommendations for a deck, best first, filtered by a scryfall-like query.
    * `model` picks the ranking: the commander's model blended with its color identity's (`order:rec`),
-   * or the color identity's ELSA alone (`order:color-elsa`); the frontend sets it from the directive.
+   * or the color identity's ELSA alone (`order:color-elsa`), or experimentally another family's color identity model
+   * alone or in the blend (see `RecommendationModelSchema`); the frontend sets it from the directive.
    * Directives in the query (like `order:rec`) are ignored, unsupported parts are reported in `warnings`.
    * After the recommendations, every other eligible card (commander legal, within the commanders' identity) follows by EDHREC rank.
    * Mirrors the shape of a scryfall search page so the search screen can treat both alike.
@@ -66,6 +67,7 @@ export const recommendationsRouter = router({
   /**
    * Card groups of the deck's commander: the sparse autoencoder neurons of its recommendation model
    * (`order:neurons`, `source: "neurons"`), or the clusters of its decks (`order:clustering`, `source: "clustering"`),
+   * or its exceptional oracle tags (`order:otags`, `source: "otags"`),
    * each with its cards, strongest first, filtered by a scryfall-like query.
    * Groups without any matching card are left out.
    */

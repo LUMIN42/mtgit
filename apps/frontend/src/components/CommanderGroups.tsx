@@ -16,6 +16,10 @@ type GroupActivation = FilteredCardGroup;
 
 interface CommanderGroupsProps {
   groups: GroupActivation[];
+  /** what a card's activation is, shown under the card */
+  activationLabel?: string;
+  /** show the activation as a percentage (a share of decks) */
+  percentActivation?: boolean;
   onCardSelect: (allLocations: CardLocation[], selected: CardLocation) => void;
 }
 
@@ -23,7 +27,12 @@ interface CommanderGroupsProps {
  * Card groups of the commander (neurons of its recommendation model or clusters of its decks),
  * each with its strongest cards, expandable to all of them.
  */
-export function CommanderGroups({groups, onCardSelect}: CommanderGroupsProps) {
+export function CommanderGroups({
+  groups,
+  activationLabel = "activation",
+  percentActivation = false,
+  onCardSelect
+}: CommanderGroupsProps) {
   /** group index -> number of its cards shown, {@link COLLAPSED_CARD_COUNT} if missing */
   const [shownCounts, setShownCounts] = useState<Record<number, number>>({});
 
@@ -61,6 +70,9 @@ export function CommanderGroups({groups, onCardSelect}: CommanderGroupsProps) {
           cards={visibleCards(group)}
           onShowMore={() => showMore(group.index)}
           onCollapse={() => collapse(group.index)}
+          formatActivation={activation => `${activationLabel} ${percentActivation
+            ? `${(activation * 100).toFixed(0)}%`
+            : activation.toFixed(3)}`}
           onCardSelect={onCardSelect}
         />
       ))}
@@ -73,10 +85,11 @@ interface GroupSectionProps {
   cards: GroupActivation["cards"];
   onShowMore: () => void;
   onCollapse: () => void;
+  formatActivation: (activation: number) => string;
   onCardSelect: CommanderGroupsProps["onCardSelect"];
 }
 
-function GroupSection({group, cards, onShowMore, onCollapse, onCardSelect}: GroupSectionProps) {
+function GroupSection({group, cards, onShowMore, onCollapse, formatActivation, onCardSelect}: GroupSectionProps) {
   const {tryGetCard} = useCardCache();
 
   const maxActivation = group.cards[0]?.activation ?? 1;
@@ -121,7 +134,7 @@ function GroupSection({group, cards, onShowMore, onCollapse, onCardSelect}: Grou
               />
               <Progress value={card.activation / maxActivation * 100} size={"xs"} mx={"xs"}/>
               <Text size={"xs"} c={"dimmed"} ta={"center"}>
-                activation {card.activation.toFixed(3)}
+                {formatActivation(card.activation)}
               </Text>
             </Stack>
           ))}

@@ -1,6 +1,7 @@
 import {
   GroupSourceSchema,
   parseCardQuery,
+  RECOMMENDATION_MODEL_LABELS,
   recommendationModelForOrder,
   ScryfallSearchResponseSchema,
   type DeckCardCounts,
@@ -15,6 +16,8 @@ import {trpcRaw} from "../trpcClient.ts";
 /**
  * `order:rec` makes the search list recommendations for the deck instead of querying scryfall,
  * `order:color-elsa` the same ranked by the commander's color identity ELSA alone;
+ * experimentally `order:color-<family>` / `order:rec-<family>` with another model family (rp3beta, lightgcn, vae)
+ * alone or in place of the ELSA, see `RecommendationModelSchema`;
  * the rest of the query then filters the recommendations.
  */
 export function isRecommendationQuery(query: string): boolean {
@@ -30,7 +33,8 @@ export function recommendationModel(query: string): RecommendationModel | undefi
 
 /**
  * `order:neurons` shows the neurons of the commander's recommendation model with the cards activating them,
- * `order:clustering` the clusters of the commander's decks with their most distinctive cards, shown the same way;
+ * `order:clustering` the clusters of the commander's decks with their most distinctive cards, shown the same way,
+ * `order:otags` the oracle tags the commander's decks play exceptionally much of, with the commander's cards of each;
  * the rest of the query then filters those cards.
  */
 export function isGroupQuery(query: string): boolean {
@@ -38,7 +42,7 @@ export function isGroupQuery(query: string): boolean {
 }
 
 /**
- * @returns which group view an `order:neurons` or `order:clustering` query asks for, undefined for other queries
+ * @returns which group view an `order:neurons`, `order:clustering` or `order:otags` query asks for, undefined for other queries
  */
 export function groupSource(query: string): GroupSource | undefined {
   const parsed = GroupSourceSchema.safeParse(parseCardQuery(query).directives.order);
@@ -145,7 +149,7 @@ async function fetchRecommendationPage(
     const notes = page === 1
       ? [
         result.message ?? (result.commanderName
-          ? `Recommendations for ${result.commanderName}${model === "color-elsa" ? " (color identity ELSA only)" : ""}.`
+          ? `Recommendations for ${result.commanderName}${model === "blend" ? "" : ` (${RECOMMENDATION_MODEL_LABELS[model]})`}.`
           : undefined),
         ...result.warnings
       ]

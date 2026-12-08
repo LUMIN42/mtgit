@@ -1,4 +1,4 @@
-import {Anchor, Group} from "@mantine/core";
+import {Anchor, Button, Group, Stack} from "@mantine/core";
 import {useState} from "react";
 import {Tip} from "../../Tip.tsx";
 import {SearchBox} from "../../SearchBox.tsx";
@@ -29,12 +29,21 @@ export function CardSearchSection() {
         </Group>
       }
     >
-      <SearchBox
-        value={searchString}
-        onChange={setSearchString}
-        onSearch={startSearch}
-        size="xs"
-      />
+      <Stack gap="xs">
+        <SearchBox
+          value={searchString}
+          onChange={setSearchString}
+          onSearch={startSearch}
+          size="xs"
+        />
+        <Button
+          size="xs"
+          variant="light"
+          onClick={() => startSearch("order:rec")}
+        >
+          Recommend me cards
+        </Button>
+      </Stack>
     </FieldSection>
   );
 }
