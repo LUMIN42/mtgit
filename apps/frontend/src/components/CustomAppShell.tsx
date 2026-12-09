@@ -1,4 +1,5 @@
 import type {ReactNode} from "react";
+import {LinkGoogleButton} from "./GoogleSignInButton.tsx";
 import {Text, Button, Group, Menu, Paper} from "@mantine/core";
 import {useAuth} from "../hooks/LoginInfo.ts";
 import {Link, useNavigate} from "react-router-dom";
@@ -68,6 +69,8 @@ export function CustomAppShell({children}: {children: ReactNode}) {
             <Text>
               Logged in as: {auth?.user?.username ?? "Guest"}
             </Text>
+
+            {auth?.user && <LinkGoogleButton googleLinked={auth.user.googleLinked}/>}
 
             <Button
               loading={logoutMutation.isPending}

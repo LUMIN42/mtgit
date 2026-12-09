@@ -3,6 +3,7 @@ import {Text, Anchor, Box, Button, Paper, PasswordInput, Stack, TextInput, Title
 import {useForm} from "@mantine/form";
 import {useLogin} from "../hooks/LoginInfo.ts";
 import {Link} from "react-router-dom";
+import {GoogleSignInButton} from "../components/GoogleSignInButton.tsx";
 
 function LoginScreen() {
   const form = useForm({
@@ -96,6 +97,8 @@ function LoginScreen() {
           >
             Sign in
           </Button>
+
+          <GoogleSignInButton/>
         </Stack>
       </Paper>
     </Box>

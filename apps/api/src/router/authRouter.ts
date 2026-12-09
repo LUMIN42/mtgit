@@ -1,7 +1,8 @@
 import {z} from "zod";
 
 import {protectedProcedure, publicProcedure, router} from "../trpc.js";
-import {authService, invalidateSession, register} from "../services/authService.js";
+import {authService, getGoogleClientId, invalidateSession, linkGoogle, loginWithGoogle, register} from "../services/authService.js";
+import type {Response} from "express";
 import {TRPCError} from "@trpc/server";
 import {getCollection} from "../db/mongo.js";
 import {FrontendUserDataSchema, Session, SessionSchema} from "@mtgit/shared";
@@ -9,7 +10,36 @@ import {User} from "../dbTypes.js";
 
 export const SESSION_COOKIE_NAME = "mtgit_session";
 
+function setSessionCookie(res: Response, session: {sessionId: string, expiresAt: Date}) {
+  res.cookie(SESSION_COOKIE_NAME, session.sessionId, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    expires: session.expiresAt,
+    path: "/"
+  });
+}
+
 export const authRouter = router({
+  /**
+   * Public sign-in settings for the frontend: the Google client id, null when Google sign-in is off.
+   */
+  config: publicProcedure.query(() => ({
+    googleClientId: getGoogleClientId()
+  })),
+
+  /**
+   * Signs in (registering on first use) with the ID token of Google's sign-in button.
+   * Sets cookies as per login.
+   */
+  loginWithGoogle: publicProcedure
+    .input(z.object({credential: z.string().min(1)}))
+    .mutation(async ({input, ctx}) => {
+      const session = await loginWithGoogle(input.credential);
+      setSessionCookie(ctx.res, session);
+      return session;
+    }),
+
   /**
    * Only sets cookies. Use /me endpoint for user info.
    */
@@ -26,13 +56,7 @@ export const authRouter = router({
         input.password
       );
 
-      ctx.res.cookie(SESSION_COOKIE_NAME, session.sessionId, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        expires: session.expiresAt,
-        path: "/"
-      });
+      setSessionCookie(ctx.res, session);
 
       return session;
     }),
@@ -54,13 +78,7 @@ export const authRouter = router({
         input.password
       );
 
-      ctx.res.cookie(SESSION_COOKIE_NAME, session.sessionId, {
-        httpOnly: true,
-        sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
-        expires: session.expiresAt,
-        path: "/"
-      });
+      setSessionCookie(ctx.res, session);
 
       return session;
     }),
@@ -95,8 +113,21 @@ export const authRouter = router({
 
     // todo handle deleted users
     const userRaw = await userCollection.findOne({_id: session.user_id});
-    return FrontendUserDataSchema.parse(userRaw);
+    return {
+      ...FrontendUserDataSchema.parse(userRaw),
+      googleLinked: typeof userRaw?.google_sub === "string"
+    };
   }),
+
+  /**
+   * Links a Google account to the logged-in user, who can then also sign in with it.
+   */
+  linkGoogle: protectedProcedure
+    .input(z.object({credential: z.string().min(1)}))
+    .mutation(async ({input, ctx}) => {
+      await linkGoogle(ctx.user._id, input.credential);
+      return {success: true};
+    }),
 
   /**
    * Only clears cookies. Use /me endpoint for session info.

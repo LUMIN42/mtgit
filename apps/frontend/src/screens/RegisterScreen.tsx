@@ -3,6 +3,7 @@ import {Anchor, Box, Button, Paper, PasswordInput, Stack, TextInput, Title} from
 import {useForm} from "@mantine/form";
 import {Link} from "react-router-dom";
 import {trpcHooks} from "../trpcClient.ts";
+import {GoogleSignInButton} from "../components/GoogleSignInButton.tsx";
 
 function RegisterScreen() {
   const form = useForm({
@@ -99,6 +100,8 @@ function RegisterScreen() {
           >
             Sign up
           </Button>
+
+          <GoogleSignInButton/>
         </Stack>
       </Paper>
     </Box>

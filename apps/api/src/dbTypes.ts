@@ -19,7 +19,11 @@ import {ObjectId} from "mongodb";
 export const UserSchema = z.object({
   _id: z.string(),
   username: z.string(),
-  password_hash: z.string()
+  /** Missing for users who only sign in with Google. */
+  password_hash: z.string().optional(),
+  /** Google's stable account id ("sub" claim), set for users who sign in with Google. */
+  google_sub: z.string().optional(),
+  email: z.string().optional()
 });
 
 export type User = z.infer<typeof UserSchema>;
