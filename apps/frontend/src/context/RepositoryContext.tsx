@@ -4,7 +4,7 @@
  * Use {@link useCardCache} or {@link useDeckDataContext} to obtain those.
  */
 
-import {createContext, useContext} from "react";
+import {createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore} from "react";
 import type {ReactNode} from "react";
 import {DeckCardCounts, DeckSectionName, Repository} from "@mtgit/shared";
 import {trpcHooks} from "../trpcClient.ts";
@@ -30,6 +30,20 @@ type RepositoryContextValue = {
 const RepositoryContext = createContext<RepositoryContextValue | undefined>(
   undefined
 );
+
+/**
+ * The same repository, as a store that never changes identity:
+ * {@link useRepositorySelector} re-renders a component only when the part of the repository it selects changes,
+ * where {@link useRepositoryContext} re-renders it on every change.
+ */
+type RepositoryStore = {
+  getRepository: () => Repository;
+  subscribe: (listener: () => void) => () => void;
+  /** stable, always acts on the latest repository */
+  setCardAmount: RepositoryContextValue["setCardAmount"];
+};
+
+const RepositoryStoreContext = createContext<RepositoryStore | undefined>(undefined);
 
 export function RepositoryProvider({
   children,
@@ -223,7 +237,28 @@ export function RepositoryProvider({
     await updateDeck.mutateAsync(repository);
   };
 
+  // latest values for the store, which is created once
+  const latest = useRef({repository, setCardAmount});
+  latest.current = {repository, setCardAmount};
+
+  const listeners = useRef(new Set<() => void>());
+
+  const [store] = useState<RepositoryStore>(() => ({
+    getRepository: () => latest.current.repository,
+    subscribe: listener => {
+      listeners.current.add(listener);
+      return () => listeners.current.delete(listener);
+    },
+    setCardAmount: (...args) => latest.current.setCardAmount(...args)
+  }));
+
+  // components skipped by memo in this render still learn about the change
+  useLayoutEffect(() => {
+    listeners.current.forEach(listener => listener());
+  }, [repository]);
+
   return (
+    <RepositoryStoreContext.Provider value={store}>
     <RepositoryContext.Provider
       value={{
         repository,
@@ -243,6 +278,7 @@ export function RepositoryProvider({
     >
       {children}
     </RepositoryContext.Provider>
+    </RepositoryStoreContext.Provider>
   );
 }
 
@@ -259,4 +295,32 @@ export function useRepositoryContext() {
     );
   }
   return ctx;
+}
+
+function useRepositoryStore() {
+  const store = useContext(RepositoryStoreContext);
+  if (!store) {
+    throw new Error(
+      "useRepositorySelector must be used within RepositoryProvider"
+    );
+  }
+  return store;
+}
+
+/**
+ * Subscribes to one value derived from the repository: the component re-renders only when that value changes
+ * (compared with Object.is, so select primitives such as numbers or strings, not new objects or arrays).
+ * For components rendered many times, e.g. one per card, where {@link useRepositoryContext} would re-render
+ * all of them on every change of the repository.
+ */
+export function useRepositorySelector<T>(selector: (repository: Repository) => T): T {
+  const store = useRepositoryStore();
+  return useSyncExternalStore(store.subscribe, () => selector(store.getRepository()));
+}
+
+/**
+ * Stable version of the context's `setCardAmount`, it never changes identity.
+ */
+export function useSetCardAmount() {
+  return useRepositoryStore().setCardAmount;
 }

@@ -3,6 +3,7 @@ import {Badge, Button, Center, Group, Loader, Paper, Progress, SimpleGrid, Stack
 import {IconChevronDown, IconChevronUp} from "@tabler/icons-react";
 import {Card} from "./DeckViewScreen/Card.tsx";
 import {useCardCache} from "../context/CardCacheContext.tsx";
+import {useDeckUrlManager} from "../hooks/DeckUrlManager.tsx";
 import type {CardLocation} from "../types/addressedCards.ts";
 import type {FilteredCardGroup} from "@mtgit/shared";
 
@@ -125,6 +126,8 @@ function GroupSection({
   onCardSelect
 }: GroupSectionProps) {
   const {tryGetCard} = useCardCache();
+  // read once per group, not in every card, see `Card`
+  const {editedBranchName} = useDeckUrlManager();
 
   const maxActivation = group.cards[0]?.activation ?? 1;
   // the same card can activate several groups, the location tells them apart for the modal
@@ -192,6 +195,7 @@ function GroupSection({
                 displayMode={"Images"}
                 quicklyAdjustable
                 markOtherBranches
+                branchName={editedBranchName}
                 deckSection={"Main"}
                 onSelect={() => onCardSelect(locations, {oracle_id: card.oracleId, location})}
               />

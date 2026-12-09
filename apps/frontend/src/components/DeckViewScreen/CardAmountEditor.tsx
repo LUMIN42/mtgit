@@ -1,58 +1,68 @@
 import React from "react";
-import {useRepositoryContext} from "../../context/RepositoryContext.tsx";
+import {useRepositorySelector, useSetCardAmount} from "../../context/RepositoryContext.tsx";
 import {DeckSectionName, maximumCardAmount, maximumCardAmountWithoutCard} from "@mtgit/shared";
-import {useCardCache} from "../../context/CardCacheContext.tsx";
+import type {OracleCard} from "@mtgit/shared/scryfall";
 import {ActionIcon, Checkbox, Group, Text, Tooltip} from "@mantine/core";
 import {IconMinus, IconPlus} from "@tabler/icons-react";
 
 type CardAmountEditorProps = {
   branchName: string;
   oracleId: string;
+  /** the card's details, undefined while they load (the format's usual limit applies until then) */
+  card: OracleCard | undefined;
   deckSection: DeckSectionName;
   originalCardAmount?: number;
   /** show a card missing from this branch but present in another one as an indeterminate (-) checkbox */
   markOtherBranches?: boolean;
 };
 
+/**
+ * Rendered once per shown card, so it subscribes only to the numbers it shows (see {@link useRepositorySelector}):
+ * changing one card's amount re-renders only that card's editor.
+ */
 function CardAmountEditor({
   branchName,
   oracleId,
+  card,
   deckSection = "Main",
   originalCardAmount = undefined,
   markOtherBranches = false
 }: CardAmountEditorProps) {
-  const {repository, setCardAmount} = useRepositoryContext();
+  const setCardAmount = useSetCardAmount();
   const setAmountCurried = (newAmount: number) => setCardAmount(oracleId, branchName, newAmount, deckSection);
 
-  const correspondingBranchContent = repository.branches?.[branchName] ?? {};
+  const format = useRepositorySelector(repository => repository.format);
 
-  const currentCount = correspondingBranchContent[deckSection]?.[oracleId] ?? 0;
-
-  const totalCountInDeck = Object.values(correspondingBranchContent).reduce(
-    (cum, cur) => cum + (cur[oracleId] ?? 0),
-    0
+  const currentCount = useRepositorySelector(
+    repository => repository.branches?.[branchName]?.[deckSection]?.[oracleId] ?? 0
   );
 
+  const totalCountInDeck = useRepositorySelector(
+    repository => Object.values(repository.branches?.[branchName] ?? {}).reduce(
+      (cum, cur) => cum + (cur[oracleId] ?? 0),
+      0
+    )
+  );
 
-  const otherBranchesWithCard = markOtherBranches
+  // joined into a string, so an unchanged list compares equal
+  const otherBranchesWithCard = useRepositorySelector(repository => markOtherBranches
     ? Object.entries(repository.branches ?? {})
       .filter(([name, content]) => name !== branchName
         && Object.values(content).some(section => (section[oracleId] ?? 0) > 0))
       .map(([name]) => name)
-    : [];
+      .join(", ")
+    : ""
+  );
 
-  const inOtherBranchOnly = currentCount < 1 && otherBranchesWithCard.length > 0;
+  const inOtherBranchOnly = currentCount < 1 && otherBranchesWithCard !== "";
 
-  const {tryGetCard} = useCardCache();
-
-  const card = tryGetCard(oracleId);
-  const maxCount = card ? maximumCardAmount(card, repository.format) : maximumCardAmountWithoutCard(repository.format);
+  const maxCount = card ? maximumCardAmount(card, format) : maximumCardAmountWithoutCard(format);
 
   return (
     <>
       {maxCount === 1 && (
         <Tooltip
-          label={`In ${otherBranchesWithCard.join(", ")}`}
+          label={`In ${otherBranchesWithCard}`}
           disabled={!inOtherBranchOnly}
           openDelay={300}
         >

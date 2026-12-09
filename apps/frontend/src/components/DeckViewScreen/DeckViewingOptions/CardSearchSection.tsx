@@ -4,6 +4,7 @@ import {Tip} from "../../Tip.tsx";
 import {SearchBox} from "../../SearchBox.tsx";
 import {FieldSection} from "./FieldSection.tsx";
 import {useDeckUrlManager} from "../../../hooks/DeckUrlManager.tsx";
+import {useRepositoryContext} from "../../../context/RepositoryContext.tsx";
 
 /** a button starting a search */
 interface SearchShortcut {
@@ -24,6 +25,9 @@ export function CardSearchSection() {
   const [searchString, setSearchString] = useState("");
 
   const {navigateToSearch} = useDeckUrlManager();
+
+  // the recommendations are built around a commander, other formats have none
+  const isCommanderDeck = useRepositoryContext().repository.format === "Commander";
 
   function startSearch(rawValue: string) {
     navigateToSearch(rawValue.trim());
@@ -51,7 +55,7 @@ export function CardSearchSection() {
           onSearch={startSearch}
           size="xs"
         />
-        <Button.Group>
+        {isCommanderDeck && <Button.Group>
           {RECOMMENDATION_BUTTONS.map(({label, query}) => (
             <Button
               key={query}
@@ -64,7 +68,7 @@ export function CardSearchSection() {
               {label}
             </Button>
           ))}
-        </Button.Group>
+        </Button.Group>}
       </Stack>
     </FieldSection>
   );

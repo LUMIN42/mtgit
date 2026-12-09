@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {ActionIcon, Button, Center, Group, Loader, Stack, Text, TextInput} from "@mantine/core";
+import {ActionIcon, Button, Center, Group, Loader, Skeleton, Stack, Text, TextInput} from "@mantine/core";
 import {SearchBox} from "../components/SearchBox.tsx";
 import {CardGroup} from "../components/DeckViewScreen/CardGroup.tsx";
 import {CardDetailsModal} from "../components/DeckViewScreen/CardDetailsModal/CardDetailsModal.tsx";
@@ -141,12 +141,35 @@ export function SearchResultsScreen() {
     document.title = `MTGit Card Search Results`;
   }, [lockedInQuery]);
 
-  const redownloadedCards = useMemo(
-    () => cardIds.map(tryGetCard).filter(card => card !== undefined),
-    [cardIds, tryGetCard]
-  );
+  // ids whose card fetch has finished; a card the server did not return is then skipped instead of waited for
+  const [settledIds, setSettledIds] = useState<ReadonlySet<string>>(() => new Set());
 
-  const isLoadingRedownloaded = redownloadedCards.length !== cardIds.length;
+  useEffect(() => {
+    const ids = cardIds;
+
+    fetchMissingCards(ids)
+      .catch(() => undefined)
+      .finally(() => setSettledIds(prev => new Set([...prev, ...ids])));
+  }, [cardIds]);
+
+  // only the results up to the first card still loading: showing the cards that happened to be cached already
+  // and fitting the rest in between them later made the grid jump around
+  const {redownloadedCards, isLoadingRedownloaded} = useMemo(() => {
+    const cards: OracleCard[] = [];
+
+    for (const id of cardIds) {
+      const card = tryGetCard(id);
+
+      if (card) {
+        cards.push(card);
+      }
+      else if (!settledIds.has(id)) {
+        return {redownloadedCards: cards, isLoadingRedownloaded: true};
+      }
+    }
+
+    return {redownloadedCards: cards, isLoadingRedownloaded: false};
+  }, [cardIds, tryGetCard, settledIds]);
 
   // infinite scroll: load the next page once a sentinel below the results gets within a screen of the viewport,
   // observing instead of listening to scroll events, which re-rendered the whole result grid on every scrolled pixel
@@ -178,10 +201,6 @@ export function SearchResultsScreen() {
 
   const isLoading = isGroups ? groupQuery.isLoading : isLoadingScryfall || isLoadingRedownloaded;
 
-  useEffect(() => {
-    fetchMissingCards(cardIds);
-  }, [cardIds]);
-
 
   // reuse the tagged object of every already shown card, so loading the next page re-renders only the new cards
   const taggedCardCache = useRef(new WeakMap<OracleCard, TaggedCard>());
@@ -204,13 +223,17 @@ export function SearchResultsScreen() {
     : isRecommendation && cardIds.length === 0;
 
   // stable, so the memoized cards in the grid do not re-render when unrelated screen state changes
+  // also across loaded pages: it reads the latest ids from a ref instead of depending on them
+  const cardIdsRef = useRef(cardIds);
+  cardIdsRef.current = cardIds;
+
   const handleCardSelect = useCallback((location: DeckGroupCardLocation) => {
     openModal(
       // location set to empty, since there is only one location, thus is not needed
-      cardIds.map(oracle_id => ({oracle_id, location: {}})),
+      cardIdsRef.current.map(oracle_id => ({oracle_id, location: {}})),
       {oracle_id: location.oracle_id, location: {}}
     );
-  }, [cardIds, openModal]);
+  }, [openModal]);
 
   const handleSearchSubmit = (text: string) => {
     navigateToSearch(text.trim());
@@ -310,20 +333,24 @@ export function SearchResultsScreen() {
             onCardSelect={openModal}
           />
         )
-        : <CardGroup
-          cards={cardsWithTags}
-          sectionName="Main"
-          quicklyAdjustable
-          markOtherBranches
-          onCardSelect={handleCardSelect}
-          minWidth={190}
-          displayMode={"Images"}
-        />}
+        : <>
+          <CardGroup
+            cards={cardsWithTags}
+            sectionName="Main"
+            quicklyAdjustable
+            markOtherBranches
+            onCardSelect={handleCardSelect}
+            minWidth={190}
+            displayMode={"Images"}
+          />
+          {/* first page: a placeholder instead of an empty screen; later pages keep the loader below */}
+          {isLoading && cardsWithTags.length === 0 && <Skeleton h={"100vh"}/>}
+        </>}
 
       <div ref={loadMoreSentinelRef}/>
 
       {
-        (isFetchingNextPage || isLoading) &&
+        (isFetchingNextPage || isLoading && (isGroups || cardsWithTags.length > 0)) &&
         (<Center>
           <Loader size={"xl"}/>
         </Center>)

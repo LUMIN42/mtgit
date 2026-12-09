@@ -69,7 +69,7 @@ function CardAddingPanel({oracle_id}: CardAddingPanelProps) {
                           }
 
                           return (<Table.Td ta={"center"} key={sectionName}>
-                            <CardAmountEditor branchName={branchName} oracleId={oracle_id} deckSection={sectionName}/>
+                            <CardAmountEditor branchName={branchName} oracleId={oracle_id} card={hydratedCard} deckSection={sectionName}/>
                           </Table.Td>);
                         }
                       )

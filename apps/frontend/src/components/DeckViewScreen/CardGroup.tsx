@@ -6,6 +6,7 @@ import type {CardSortMode} from "../../types/grouping.ts";
 import {useElementSize} from "@mantine/hooks";
 import {memo, useMemo} from "react";
 import {DeckGroupCardLocation} from "../../types/addressedCards.ts";
+import {useDeckUrlManager} from "../../hooks/DeckUrlManager.tsx";
 
 interface CardGroupProps {
   cards: TaggedCard[];
@@ -41,6 +42,8 @@ export function CardGroup({
   markOtherBranches = false
 }: CardGroupProps) {
   const {ref, height, width} = useElementSize();
+  // read once here, not in every card, see `Card`
+  const {editedBranchName} = useDeckUrlManager();
 
   if (displayMode === "Text") {
     minWidth = 250;
@@ -123,6 +126,7 @@ export function CardGroup({
               quicklyAdjustable={quicklyAdjustable}
               comparison={comparison}
               markOtherBranches={markOtherBranches}
+              branchName={editedBranchName}
             />
           </Grid.Col>
         ))}
@@ -141,6 +145,7 @@ interface CardGroupItemProps {
   quicklyAdjustable: boolean;
   comparison: boolean;
   markOtherBranches: boolean;
+  branchName: string | undefined;
 }
 
 /**
@@ -156,7 +161,8 @@ const CardGroupItem = memo(function CardGroupItem({
   sectionName,
   quicklyAdjustable,
   comparison,
-  markOtherBranches
+  markOtherBranches,
+  branchName
 }: CardGroupItemProps) {
   return (
     <Card
@@ -178,6 +184,7 @@ const CardGroupItem = memo(function CardGroupItem({
       deckSection={sectionName}
       comparison={comparison}
       markOtherBranches={markOtherBranches}
+      branchName={branchName}
     />
   );
 });

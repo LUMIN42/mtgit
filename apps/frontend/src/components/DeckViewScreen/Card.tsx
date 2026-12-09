@@ -5,7 +5,6 @@ import {CardDisplayMode} from "../../context/DeckUiContext.tsx";
 import React, {useEffect, useMemo, useState} from "react";
 import CardAmountEditor from "./CardAmountEditor.tsx";
 import {IconRefresh} from "@tabler/icons-react";
-import {useDeckUrlManager} from "../../hooks/DeckUrlManager.tsx";
 
 
 type CardProps = {
@@ -22,6 +21,11 @@ type CardProps = {
   comparison?: boolean;
   /** see `CardAmountEditor` */
   markOtherBranches?: boolean;
+  /**
+   * branch edited by the amount editor of {@link quicklyAdjustable}, which is hidden without one;
+   * a prop rather than read from the URL here, so a URL change does not re-render every card
+   */
+  branchName?: string;
 };
 
 
@@ -35,11 +39,11 @@ export function Card({
   shellStyle = {},
   imageStyle = {},
   comparison = false,
-  markOtherBranches = false
+  markOtherBranches = false,
+  branchName
 }: CardProps) {
   // stable per card, so the effect below does not run on every render
   const imageUrls = useMemo(() => getCardImageUrls(card), [card]);
-  const {editedBranchName} = useDeckUrlManager();
 
   const [currentFaceImageUrl, setCurrentFaceImageUrl] = useState<string>(imageUrls[0]);
 
@@ -86,10 +90,11 @@ export function Card({
           {(cardAmount ? cardAmount > 1 : false) && `${cardAmount}x`} {card.name}
         </Text>
         {
-          quicklyAdjustable &&
+          quicklyAdjustable && branchName !== undefined &&
           (<CardAmountEditor originalCardAmount={originalCardAmount}
-            branchName={editedBranchName!}
+            branchName={branchName}
             oracleId={card.oracle_id}
+            card={card}
             deckSection={deckSection}
             markOtherBranches={markOtherBranches}
           />)
@@ -192,7 +197,7 @@ export function Card({
         </Box>
       )}
 
-      {quicklyAdjustable && (
+      {quicklyAdjustable && branchName !== undefined && (
         <Paper
           bg="gray.1"
           style={{zIndex: 1}}
@@ -201,8 +206,9 @@ export function Card({
           top="11%"
         >
           <CardAmountEditor originalCardAmount={originalCardAmount}
-            branchName={editedBranchName!}
+            branchName={branchName}
             oracleId={card.oracle_id}
+            card={card}
             deckSection={deckSection}
             markOtherBranches={markOtherBranches}/>
         </Paper>
