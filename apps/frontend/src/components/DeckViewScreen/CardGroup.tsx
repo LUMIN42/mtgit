@@ -26,7 +26,10 @@ interface CardGroupProps {
   markOtherBranches?: boolean;
 }
 
-export function CardGroup({
+/**
+ * Memoized: re-renders only when its props change, so pass stable callbacks and card arrays.
+ */
+export const CardGroup = memo(function CardGroup({
   cards,
   sectionName = undefined,
   groupKey = "",
@@ -133,7 +136,7 @@ export function CardGroup({
 
     </Grid>
   );
-}
+});
 
 interface CardGroupItemProps {
   card: TaggedCard;

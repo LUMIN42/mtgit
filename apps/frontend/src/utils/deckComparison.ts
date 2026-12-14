@@ -1,5 +1,5 @@
 import {DeckSectionName, HydratedDeck, HydratedDeckSection, TaggedDeckCard} from "@mtgit/shared";
-import {CardGroupingMode, CardSortMode, SECTION_SCREEN_SORT_ORDER} from "../types/grouping.js";
+import {CardAddedAt, CardGroupingMode, CardSortMode, SECTION_SCREEN_SORT_ORDER} from "../types/grouping.js";
 import {handleSection, sortGroupHeadings} from "./cardGrouping.js";
 
 
@@ -21,7 +21,9 @@ export function compareSections(
   section2: HydratedDeckSection,
   sectionName: DeckSectionName,
   cardGroupingMode: CardGroupingMode,
-  cardSortingMode: CardSortMode
+  cardSortingMode: CardSortMode,
+  leftAddedAt?: CardAddedAt,
+  rightAddedAt?: CardAddedAt
 ): DeckComparisonSection {
   const result: DeckComparisonSection = {sectionName, groups: []};
 
@@ -31,7 +33,8 @@ export function compareSections(
     section1,
     sectionName,
     cardGroupingMode,
-    cardSortingMode
+    cardSortingMode,
+    leftAddedAt
   );
 
   const leftGroupingLookup = Object.fromEntries(
@@ -45,7 +48,8 @@ export function compareSections(
     section2,
     sectionName,
     cardGroupingMode,
-    cardSortingMode
+    cardSortingMode,
+    rightAddedAt
   );
 
   const rightGroupingLookup = Object.fromEntries(
@@ -75,7 +79,9 @@ export function compareDecks(
   deck1: HydratedDeck,
   deck2: HydratedDeck,
   groupingMode: CardGroupingMode,
-  sortingMode: CardSortMode): DeckComparisonResult {
+  sortingMode: CardSortMode,
+  leftAddedAt?: CardAddedAt,
+  rightAddedAt?: CardAddedAt): DeckComparisonResult {
   const output: DeckComparisonResult = [];
 
   const isEmpty = (obj: any) => Object.keys(obj).length === 0;
@@ -88,7 +94,9 @@ export function compareDecks(
           deck2[sectionName] ?? {},
           sectionName,
           groupingMode,
-          sortingMode
+          sortingMode,
+          leftAddedAt,
+          rightAddedAt
         )
       );
     }

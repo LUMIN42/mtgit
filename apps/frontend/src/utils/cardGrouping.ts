@@ -1,4 +1,4 @@
-import {CardGroupingMode, CardSortMode, SECTION_SCREEN_SORT_ORDER} from "../types/grouping.ts";
+import {CardAddedAt, CardGroupingMode, CardSortMode, SECTION_SCREEN_SORT_ORDER} from "../types/grouping.ts";
 import {
   type HydratedDeck,
   type HydratedDeckSection,
@@ -261,14 +261,23 @@ function getRarityRank(card: TaggedDeckCard): number {
 }
 
 /**
- * Sorts cards within a group according to the selected sort mode (price, mana value, rarity, or name).
+ * Sorts cards within a group according to the selected sort mode (price, mana value, rarity, recency or name).
  * @param cards The array of TaggedDeckCard to sort.
  * @param mode The sorting mode.
+ * @param addedAt For "recentlyAdded": when each card was added; cards missing from it count as newest.
+ *   Without it (history not loaded yet), cards are sorted by name.
  * @returns The sorted array of cards.
  */
-function sortCardsInGroup(cards: TaggedDeckCard[], mode: CardSortMode): TaggedDeckCard[] {
+function sortCardsInGroup(cards: TaggedDeckCard[], mode: CardSortMode, addedAt?: CardAddedAt): TaggedDeckCard[] {
   return [...cards].sort((left, right) => {
-    if (mode === "priceUsd") {
+    if (mode === "recentlyAdded" && addedAt) {
+      const leftAdded = addedAt.get(left.oracle_id) ?? Number.MAX_SAFE_INTEGER;
+      const rightAdded = addedAt.get(right.oracle_id) ?? Number.MAX_SAFE_INTEGER;
+      if (leftAdded !== rightAdded) {
+        return rightAdded - leftAdded;
+      }
+    }
+    else if (mode === "priceUsd") {
       const priceDelta = getUsdPrice(right) - getUsdPrice(left);
       if (priceDelta !== 0) {
         return priceDelta;
@@ -294,13 +303,14 @@ function sortCardsInGroup(cards: TaggedDeckCard[], mode: CardSortMode): TaggedDe
 export function handleSection(section: HydratedDeckSection,
   sectionName: DeckSectionName,
   groupingMode: CardGroupingMode,
-  sortingMode: CardSortMode): SortedSection {
+  sortingMode: CardSortMode,
+  addedAt?: CardAddedAt): SortedSection {
   const groups = groupCardsByMode(Object.values(section), groupingMode);
 
   let sortedGroups = groups.map(group => {
     return {
       heading: group.heading,
-      cards: sortCardsInGroup(group.cards, sortingMode)
+      cards: sortCardsInGroup(group.cards, sortingMode, addedAt)
     };
   });
 
@@ -317,7 +327,8 @@ export function handleSection(section: HydratedDeckSection,
 
 export function performGrouping(deck: HydratedDeck,
   groupingMode: CardGroupingMode,
-  sortingMode: CardSortMode): GroupingResult {
+  sortingMode: CardSortMode,
+  addedAt?: CardAddedAt): GroupingResult {
   const outputSections: SortedSection[] = [];
 
 
@@ -335,7 +346,7 @@ export function performGrouping(deck: HydratedDeck,
         });
       }
       else {
-        outputSections.push(handleSection(section, sectionName, groupingMode, sortingMode));
+        outputSections.push(handleSection(section, sectionName, groupingMode, sortingMode, addedAt));
       }
     }
   }

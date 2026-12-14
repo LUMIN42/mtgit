@@ -10,6 +10,7 @@ import {useDeckUiContext} from "../../../context/DeckUiContext.tsx";
 import BranchSelector from "./BranchSelector.tsx";
 import {FieldSection} from "./FieldSection.tsx";
 import {DeckPieChart} from "../CardDetailsModal/DeckPieChart.tsx";
+import {useElementSize} from "@mantine/hooks";
 
 export function DeckViewingOptions({horizontal = false, comparison = false, narrowViewport = false}: {
   horizontal?: boolean;
@@ -24,8 +25,13 @@ export function DeckViewingOptions({horizontal = false, comparison = false, narr
     groupingMode
   } = useDeckUiContext();
 
+  // the horizontal row switches to compact selectors when its full-size version would overflow;
+  // that is measured on a hidden full-size copy, so the switch does not flip back and forth
+  const {ref: rowRef, width: rowWidth} = useElementSize();
+  const {ref: fullSizeRef, width: fullSizeWidth} = useElementSize();
+  const compact = rowWidth > 0 && fullSizeWidth > rowWidth;
 
-  const commonContent = (
+  const renderCommonContent = (compactSelectors: boolean) => (
     <>
       <DeckPreviewImage visible={displayMode !== "Images" && !horizontal && !narrowViewport}
         imageUrl={hoveredCardImageUrl}/>
@@ -43,11 +49,13 @@ export function DeckViewingOptions({horizontal = false, comparison = false, narr
         </FieldSection>)
       }
 
-      <DeckGroupingSection/>
-      <SortingSelector/>
+      <DeckGroupingSection compact={compactSelectors}/>
+      <SortingSelector compact={compactSelectors}/>
       <DeckOverview/>
     </>
   );
+
+  const commonContent = renderCommonContent(false);
 
   const verticalContent = <>
     {commonContent}
@@ -80,10 +88,23 @@ export function DeckViewingOptions({horizontal = false, comparison = false, narr
       >
         <Paper withBorder h="100%" px={"sm"} py={"xs"}>
           {/*<ScrollArea h="100%" type="auto">*/}
-          <Box>
+          <Box ref={rowRef} pos="relative">
             <Group align="flex-start" gap="xl" wrap="wrap">
-              {commonContent}
+              {renderCommonContent(compact)}
             </Group>
+            <Box
+              aria-hidden
+              inert
+              pos="absolute"
+              top={0}
+              left={0}
+              h={0}
+              style={{overflow: "hidden", visibility: "hidden", pointerEvents: "none"}}
+            >
+              <Group ref={fullSizeRef} align="flex-start" gap="xl" wrap="nowrap" w="max-content">
+                {renderCommonContent(false)}
+              </Group>
+            </Box>
           </Box>
           {/*</ScrollArea>*/}
         </Paper>

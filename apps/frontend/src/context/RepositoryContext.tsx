@@ -4,17 +4,26 @@
  * Use {@link useCardCache} or {@link useDeckDataContext} to obtain those.
  */
 
-import {createContext, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore} from "react";
+import {createContext, useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from "react";
 import type {ReactNode} from "react";
-import {DeckCardCounts, DeckSectionName, Repository} from "@mtgit/shared";
+import {BranchSnapshotSchema, DeckCardCounts, DeckSectionName, OracleId, Repository} from "@mtgit/shared";
+import {z} from "zod";
 import {trpcHooks} from "../trpcClient.ts";
 import {notifications} from "@mantine/notifications";
 import {useDeckUrlManager} from "../hooks/DeckUrlManager.tsx";
+import {computeCardAddedAt} from "../utils/cardHistory.ts";
 
 type RepositoryContextValue = {
   repository: Repository;
 
   selectedBranchContent: DeckCardCounts | undefined;
+
+  /**
+   * When each card of the edited branch was last added (ms), from its saved history.
+   * Undefined until the history loads in the background.
+   * Cards missing from the map were added after the last loaded snapshot.
+   */
+  cardAddedAt: Map<OracleId, number> | undefined;
 
   setBranchValue: (branchName: string, branchValue: DeckCardCounts) => void;
   updateTag: (oracleId: string, tagName: string, value: boolean) => void;
@@ -59,6 +68,17 @@ export function RepositoryProvider({
   const deckQuery = trpcHooks.decks.get.useQuery(
     {deckId: repositoryId}
   );
+
+  // prefetched in the background, nothing waits for it: isLoading below ignores it
+  const historyQuery = trpcHooks.decks.branchHistory.useQuery(
+    {repositoryId, branchName: editedBranchName!},
+    {enabled: !!editedBranchName}
+  );
+
+  const cardAddedAt = useMemo(() => {
+    const parsed = z.array(BranchSnapshotSchema).safeParse(historyQuery.data);
+    return parsed.success ? computeCardAddedAt(parsed.data) : undefined;
+  }, [historyQuery.data]);
 
   const repository: Repository = deckQuery.data ?? {
     _id: repositoryId, branches: {}, format: "Standard", name: "", owner_id: "", tags: {}
@@ -266,6 +286,7 @@ export function RepositoryProvider({
         setCardAmount,
 
         selectedBranchContent,
+        cardAddedAt,
 
         setBranchValue,
         createBranch,

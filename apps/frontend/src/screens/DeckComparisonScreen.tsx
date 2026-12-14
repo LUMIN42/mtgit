@@ -1,15 +1,17 @@
-import React, {useEffect, useMemo} from "react";
+import React, {useCallback, useEffect, useMemo} from "react";
 import {Button, Divider, Grid, Stack, Title, Text, Skeleton} from "@mantine/core";
 import {DeckViewingOptions} from "../components/DeckViewScreen/DeckViewingOptions/DeckViewingOptions.tsx";
 import {useDeckUiContext} from "../context/DeckUiContext.tsx";
 import {useRepositoryContext} from "../context/RepositoryContext.tsx";
 import {useCardCache} from "../context/CardCacheContext.tsx";
-import {deckCardCount, type DeckCardCounts, withoutIdenticalParts} from "@mtgit/shared";
+import {BranchSnapshotSchema, deckCardCount, type DeckCardCounts, withoutIdenticalParts} from "@mtgit/shared";
+import {z} from "zod";
+import {computeCardAddedAt} from "../utils/cardHistory.ts";
 import {compareDecks, type DeckComparisonResult} from "../utils/deckComparison.ts";
 import {CardGroup} from "../components/DeckViewScreen/CardGroup.tsx";
 import {useCardSelectionManager} from "../hooks/CardSelectionManager.ts";
 import {CardDetailsModal} from "../components/DeckViewScreen/CardDetailsModal/CardDetailsModal.tsx";
-import type {DeckGroupLocation} from "../types/addressedCards.ts";
+import type {DeckGroupCardLocation, DeckGroupLocation} from "../types/addressedCards.ts";
 import {filterDeckByScryfallQuery} from "../utils/scryfallQueryFilter.ts";
 import {useElementSize, useViewportSize} from "@mantine/hooks";
 import {useDeckUrlManager} from "../hooks/DeckUrlManager.tsx";
@@ -23,7 +25,7 @@ export function DeckComparisonScreen() {
     cardFilterQuery,
     displayMode
   } = useDeckUiContext();
-  const {repository, selectedBranchContent, setBranchValue} = useRepositoryContext();
+  const {repository, selectedBranchContent, setBranchValue, cardAddedAt} = useRepositoryContext();
 
   const {editedBranchName, comparisonBranchName, comparisonSnapshotId} = useDeckUrlManager();
 
@@ -39,6 +41,17 @@ export function DeckComparisonScreen() {
     {enabled: !!comparisonSnapshotId}
   );
 
+
+  // the right half's own history
+  const comparisonHistoryQuery = trpcHooks.decks.branchHistory.useQuery(
+    {repositoryId: repository._id, branchName: comparisonBranchName!},
+    {enabled: !!comparisonBranchName}
+  );
+
+  const comparisonAddedAt = useMemo(() => {
+    const parsed = z.array(BranchSnapshotSchema).safeParse(comparisonHistoryQuery.data);
+    return parsed.success ? computeCardAddedAt(parsed.data) : undefined;
+  }, [comparisonHistoryQuery.data]);
 
   let comparisonContent: DeckCardCounts | undefined;
   if (comparisonBranchName) {
@@ -70,10 +83,15 @@ export function DeckComparisonScreen() {
     [map, editedBranchName, comparisonContent]
   );
 
-  const [leftCardCounts, rightCardCounts] = diffsOnly ? withoutIdenticalParts(
-    originalLeftCardCounts,
-    originalRightCardCounts
-  ) : [originalLeftCardCounts, originalRightCardCounts];
+  // memoized on the (deliberately lagging) counts above, otherwise every render builds new objects
+  // and with them new decks and a new comparison
+  const [leftCardCounts, rightCardCounts] = useMemo(
+    () => diffsOnly ? withoutIdenticalParts(
+      originalLeftCardCounts,
+      originalRightCardCounts
+    ) : [originalLeftCardCounts, originalRightCardCounts],
+    [originalLeftCardCounts, originalRightCardCounts, diffsOnly]
+  );
 
   const noDifference = deckCardCount(leftCardCounts) + deckCardCount(rightCardCounts) == 0;
 
@@ -81,19 +99,11 @@ export function DeckComparisonScreen() {
     leftCardCounts,
     repository!.tags
   ).deck;
-  const filteredLeftDeck = filterDeckByScryfallQuery(
-    originalLeftDeck,
-    cardFilterQuery
-  );
 
   const originalRightDeck = usePartiallyReconstructedDeck(
     rightCardCounts,
     repository!.tags
   ).deck;
-  const filteredRightDeck = filterDeckByScryfallQuery(
-    originalRightDeck,
-    cardFilterQuery
-  );
 
   // todo maybe remove the other branch name from the memo
   // const originalLeftDeck: HydratedDeck = useMemo(
@@ -113,13 +123,15 @@ export function DeckComparisonScreen() {
   const comparison = useMemo(
     () => {
       return compareDecks(
-        filteredLeftDeck,
-        filteredRightDeck,
+        filterDeckByScryfallQuery(originalLeftDeck, cardFilterQuery),
+        filterDeckByScryfallQuery(originalRightDeck, cardFilterQuery),
         groupingMode,
-        sortingMode
+        sortingMode,
+        cardAddedAt,
+        comparisonAddedAt
       );
     },
-    [groupingMode, originalLeftDeck, originalRightDeck, sortingMode]
+    [groupingMode, originalLeftDeck, originalRightDeck, sortingMode, cardAddedAt, comparisonAddedAt, cardFilterQuery]
   );
 
   type ComparisonLocation = DeckGroupLocation & {
@@ -189,6 +201,21 @@ export function DeckComparisonScreen() {
     hasNextRight
   } = useCardSelectionManager();
 
+  // stable, so the memoized card groups do not re-render on unrelated changes (e.g. paging the modal)
+  const onLeftCardSelect = useCallback((location: DeckGroupCardLocation) => {
+    openModal(flattened, {
+      oracle_id: location.oracle_id,
+      location: {...location.location, half: "left"}
+    });
+  }, [flattened, openModal]);
+
+  const onRightCardSelect = useCallback((location: DeckGroupCardLocation) => {
+    openModal(flattened, {
+      oracle_id: location.oracle_id,
+      location: {...location.location, half: "right"}
+    });
+  }, [flattened, openModal]);
+
 
   // const comparison = compareDecks(
   //   leftDeck,
@@ -199,7 +226,6 @@ export function DeckComparisonScreen() {
   //
   // const originalComparison
 
-  console.log("comparison:", comparison);
 
   // if (isFetching) {
   //   return (<Stack ref={ref}>
@@ -280,19 +306,7 @@ export function DeckComparisonScreen() {
                               comparison={true}
                               widthOverride={widthOfOneHalf}
                               displayMode={displayMode}
-                              onCardSelect={location => {
-                                const loc: ComparisonCardLocation = {
-                                  oracle_id: location.oracle_id,
-                                  location: {
-                                    ...location.location,
-                                    half: "left"
-                                  }
-                                };
-                                openModal(
-                                  flattened,
-                                  loc
-                                );
-                              }}
+                              onCardSelect={onLeftCardSelect}
                             />
                           </Stack>
                         </Grid.Col>
@@ -313,20 +327,7 @@ export function DeckComparisonScreen() {
                               widthOverride={widthOfOneHalf}
                               displayMode={displayMode}
                               comparison={true}
-
-                              onCardSelect={location => {
-                                const loc: ComparisonCardLocation = {
-                                  oracle_id: location.oracle_id,
-                                  location: {
-                                    ...location.location,
-                                    half: "right"
-                                  }
-                                };
-                                openModal(
-                                  flattened,
-                                  loc
-                                );
-                              }}
+                              onCardSelect={onRightCardSelect}
                             />
                           </Stack>
                         </Grid.Col>

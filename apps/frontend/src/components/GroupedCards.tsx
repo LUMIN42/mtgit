@@ -14,6 +14,7 @@ import {cardCount} from "@mtgit/shared";
 import {useCardSelectionManager} from "../hooks/CardSelectionManager.ts";
 import {useElementSize, useViewportSize} from "@mantine/hooks";
 import {useRepositoryPreferences} from "../context/RepositoryPreferencesContext.tsx";
+import {useRepositoryContext} from "../context/RepositoryContext.tsx";
 
 function GroupedCardsImpl() {
   const {groupingMode, sortingMode, setHoveredCardImageUrl, displayMode} = useDeckUiContext();
@@ -21,13 +22,15 @@ function GroupedCardsImpl() {
   const {width: viewportWidth} = useViewportSize();
   const {filteredDeck, isLoading} = useDeckDataContext();
   const {preferences} = useRepositoryPreferences();
+  const {cardAddedAt} = useRepositoryContext();
 
   const groups = useMemo(
     () => {
       let nextGroups = performGrouping(
         filteredDeck,
         groupingMode,
-        sortingMode
+        sortingMode,
+        cardAddedAt
       );
 
       if (groupingMode !== "color") {
@@ -54,7 +57,7 @@ function GroupedCardsImpl() {
 
       return nextGroups;
     },
-    [filteredDeck, groupingMode, sortingMode]
+    [filteredDeck, groupingMode, sortingMode, cardAddedAt]
   );
 
   const pageCards = useMemo(
